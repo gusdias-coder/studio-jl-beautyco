@@ -1265,7 +1265,7 @@ h3 { line-height: 1.1; }
   }
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     .header-inner[data-menu-ready] .nav {
-      background: rgb(250 248 243 / 84%);
+      background: rgb(250 248 243 / 90%);
       -webkit-backdrop-filter: var(--glass-blur);
       backdrop-filter: var(--glass-blur);
     }

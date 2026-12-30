@@ -41,7 +41,11 @@
       setOpen(false);
     }
 
-    toggle.addEventListener('click', () => setOpen(!isOpen()));
+    toggle.addEventListener('click', () => {
+      const open = !isOpen();
+      setOpen(open);
+      if (open) menu.querySelector('a')?.focus();
+    });
 
     menu.querySelectorAll('a').forEach(link => {
       link.addEventListener('click', event => {

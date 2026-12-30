@@ -47,17 +47,29 @@ const CONFIG = {
   const noteInput = $('client-note');
   const sendLink = $('send-whatsapp');
   const copyButton = $('copy-message');
+  const referenceField = $('reference-field');
+  const referenceList = $('reference-list');
+  const referencePreview = $('reference-preview');
+  const referencePreviewImg = $('reference-preview-img');
+  const referencePreviewName = $('reference-preview-name');
+  const referenceClear = $('reference-clear');
   const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-  const storageKey = 'studio-jl-booking-v2';
+  const storageKey = 'studio-jl-booking-v3';
   const state = { step: 0, selected: new Set(), date: null, time: null, flexibleDate: false, flexibleTime: false, reference: null };
-  const references = new Map([
-    ['avela', { name: 'Morena iluminada', service: 'morena-iluminada' }],
-    ['loiro', { name: 'Loiro', service: 'mechas-loiros' }],
-    ['cherry', { name: 'Cherry brown', service: 'coloracao' }],
-    ['mel', { name: 'Mel e caramelo', service: 'coloracao' }],
-  ]);
+  /* Referências = trabalhos da galeria (window.STUDIO_LOOKS) + comparações autorizadas. */
+  const references = new Map();
+  if (Array.isArray(window.STUDIO_LOOKS)) {
+    for (const look of window.STUDIO_LOOKS) {
+      references.set(look.id, { name: look.nome, service: look.servico, image: look.thumb });
+    }
+  }
   for (const item of studioContent.comparacoes) {
-    references.set('comparacao-' + item.nome, { name: item.nome, service: item.servico });
+    references.set('comparacao-' + item.nome, {
+      name: item.nome,
+      service: item.servico,
+      image: item.depois || '',
+      imageAlt: item.descricaoDepois || '',
+    });
   }
   const professional = $('professional');
   for (const item of studioContent.equipe) professional.add(new Option(item.nome, item.id));
@@ -290,8 +302,64 @@ const CONFIG = {
     if (state.time && !slots.includes(state.time)) state.time = null;
   }
 
+  function renderReferences() {
+    if (!referenceField) return;
+    if (state.reference && !(state.selected.has(references.get(state.reference)?.service))) {
+      state.reference = null;
+    }
+    const compatible = [...references.entries()].filter(([, reference]) => state.selected.has(reference.service));
+    referenceField.hidden = compatible.length === 0;
+    referenceList.replaceChildren();
+
+    for (const [id, reference] of compatible) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'reference-option';
+      button.dataset.reference = id;
+      button.setAttribute('aria-pressed', String(state.reference === id));
+      if (reference.image) {
+        const image = document.createElement('img');
+        image.src = reference.image;
+        image.alt = '';
+        image.width = 104;
+        image.height = 130;
+        image.loading = 'lazy';
+        image.decoding = 'async';
+        button.append(image);
+      }
+      const label = document.createElement('span');
+      label.textContent = reference.name;
+      button.append(label);
+      button.addEventListener('click', () => {
+        state.reference = state.reference === id ? null : id;
+        setFeedback('');
+        render();
+        const buttons = [...referenceList.querySelectorAll('.reference-option')];
+        (buttons.find(item => item.dataset.reference === id) || buttons[0])?.focus({ preventScroll: true });
+      });
+      referenceList.append(button);
+    }
+
+    const current = selectedReference();
+    referencePreview.hidden = !current;
+    if (current) {
+      referencePreviewName.textContent = current.name;
+      if (current.image) {
+        referencePreviewImg.src = current.image;
+        referencePreviewImg.alt = current.imageAlt || `Referência: ${current.name}`;
+        referencePreviewImg.hidden = false;
+      } else {
+        referencePreviewImg.removeAttribute('src');
+        referencePreviewImg.hidden = true;
+      }
+    }
+  }
+
   function renderSummary() {
     const services = selectedServices();
+    const reference = selectedReference();
+    $('summary-ref-row').hidden = !reference;
+    $('summary-ref').textContent = reference ? reference.name : '—';
     const summary = $('summary-services');
     summary.replaceChildren();
     if (services.length) {
@@ -367,7 +435,7 @@ const CONFIG = {
       ...selectedServices().map(service => `• ${service.nome}: ${servicePrice(service)}`),
     ];
     if (selectedProfessional()) lines.push('Preferência de profissional: ' + selectedProfessional().nome);
-    if (selectedReference()) lines.push(`Referência do site: ${selectedReference().name}`);
+    if (selectedReference()) lines.push(`Referência do site: ${selectedReference().name} (vou anexar a foto junto no WhatsApp)`);
     if (totalPrice()) lines.push('', `Total indicado: ${totalPrice()}`);
     if (noteInput.value.trim()) lines.push('', `Observação: ${noteInput.value.trim()}`);
     lines.push('', 'Vocês conseguem confirmar a disponibilidade e me orientar sobre o valor e a duração? Agradeço!');
@@ -396,9 +464,7 @@ const CONFIG = {
   function render() {
     renderCalendar();
     renderSlots();
-    const reference = selectedReference();
-    $('selected-look').hidden = !reference;
-    $('selected-look').textContent = reference ? `Referência escolhida: ${reference.name}. Você pode alterar ou adicionar serviços.` : '';
+    renderReferences();
     renderSummary();
     renderReview();
     updateSendLink();
@@ -419,6 +485,12 @@ const CONFIG = {
     saveDraft();
   }
 
+  referenceClear?.addEventListener('click', () => {
+    state.reference = null;
+    setFeedback('');
+    render();
+    referenceList.querySelector('.reference-option')?.focus({ preventScroll: true });
+  });
   $('flexible-date').addEventListener('click', () => {
     state.date = null;
     state.time = null;
@@ -558,15 +630,24 @@ const CONFIG = {
     history.replaceState(null, '', entry);
   }
   const serviceId = entry.searchParams.get('servico');
+  const referenceParam = entry.searchParams.has('comparacao')
+    ? 'comparacao-' + entry.searchParams.get('comparacao') : entry.searchParams.get('ref');
+  const referenceEntry = references.get(referenceParam);
   if (CONFIG.servicos.some(service => service.id === serviceId)) {
     state.selected.add(serviceId);
     state.step = 0;
-    const reference = entry.searchParams.has('comparacao')
-      ? 'comparacao-' + entry.searchParams.get('comparacao') : entry.searchParams.get('ref');
     entry.searchParams.delete('comparacao');
-    state.reference = references.get(reference)?.service === serviceId ? reference : null;
+    state.reference = referenceEntry?.service === serviceId ? referenceParam : null;
     if (state.time && !availableSlots(state.date).includes(state.time)) state.time = null;
     entry.searchParams.delete('servico');
+    entry.searchParams.delete('ref');
+    history.replaceState(null, '', entry);
+  } else if (referenceEntry && CONFIG.servicos.some(service => service.id === referenceEntry.service)) {
+    state.selected.add(referenceEntry.service);
+    state.reference = referenceParam;
+    state.step = 0;
+    if (state.time && !availableSlots(state.date).includes(state.time)) state.time = null;
+    entry.searchParams.delete('comparacao');
     entry.searchParams.delete('ref');
     history.replaceState(null, '', entry);
   }

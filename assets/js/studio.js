@@ -1,5 +1,5 @@
 /* =====================================================================
-   Studio JL Beauty&Co. — conteúdo complementar e dados do catálogo
+   Studio JL Beauty & Co. — conteúdo complementar e dados do catálogo
    ---------------------------------------------------------------------
    Edite somente este arquivo para atualizar equipe, avaliações e
    comparações "antes e depois". Preencha apenas com materiais
@@ -75,7 +75,7 @@ const studioComparacoesDemo = [
     antes: 'assets/img/studio-jl-06.webp',
     depois: 'assets/img/studio-jl-06.webp',
     simulado: true,
-    descricaoAntes: 'Simulação de fios sem iluminado (prévia ilustrativa).',
+    descricaoAntes: 'Simulação ilustrativa de fios sem iluminado (não é um antes real).',
     descricaoDepois: 'Ondas amplas com reflexos em avelã sobre base morena.',
     cabelo: 'Ondulado, comprimento médio',
     servico: 'morena-iluminada',
@@ -86,7 +86,7 @@ const studioComparacoesDemo = [
     antes: 'assets/img/studio-jl-09.webp',
     depois: 'assets/img/studio-jl-09.webp',
     simulado: true,
-    descricaoAntes: 'Simulação de tom sem reflexos (prévia ilustrativa).',
+    descricaoAntes: 'Simulação ilustrativa de tom sem reflexos (não é um antes real).',
     descricaoDepois: 'Castanho com reflexos avermelhados e ondas suaves.',
     cabelo: 'Ondulado, comprimento longo',
     servico: 'coloracao',
@@ -94,7 +94,8 @@ const studioComparacoesDemo = [
   },
 ];
 
-/* Catálogo usado pelo montador de mensagem e pelo agendamento. */
+/* Catálogo usado pelo montador de mensagem e pelo agendamento.
+   Duração e valor não são divulgados: a equipe confirma pelo WhatsApp. */
 window.STUDIO_SERVICOS = [
   { id: 'coloracao', nome: 'Coloração' },
   { id: 'mechas-loiros', nome: 'Mechas e loiros' },
@@ -107,51 +108,81 @@ window.STUDIO_SERVICOS = [
   { id: 'maquiagem', nome: 'Maquiagem' },
 ];
 
-/* Trabalhos exibidos na galeria da página inicial. */
+/* Trabalhos exibidos na galeria da página inicial.
+   "comprimento" e "ocasiao" alimentam os filtros combinados. */
 window.STUDIO_LOOKS = [
   {
     id: 'avela', nome: 'Morena iluminada', servico: 'morena-iluminada',
     categoria: 'castanhos', categoriaLabel: 'Castanhos e tons quentes',
+    comprimento: 'medio', ocasiao: '',
+    descricao: 'Ondas amplas com reflexos em avelã sobre uma base morena.',
     thumb: 'assets/img/thumbs/studio-jl-06.webp', full: 'assets/img/studio-jl-06.webp',
   },
   {
     id: 'loiro', nome: 'Loiro iluminado', servico: 'mechas-loiros',
     categoria: 'loiros', categoriaLabel: 'Iluminados e loiros',
+    comprimento: 'longo', ocasiao: '',
+    descricao: 'Loiro claro com raiz esfumada, franja cortina e ondas soltas.',
     thumb: 'assets/img/thumbs/studio-jl-03.webp', full: 'assets/img/studio-jl-03.webp',
   },
   {
     id: 'cherry', nome: 'Cherry brown', servico: 'coloracao',
     categoria: 'castanhos', categoriaLabel: 'Castanhos e tons quentes',
+    comprimento: 'longo', ocasiao: '',
+    descricao: 'Castanho com reflexos avermelhados e ondas suaves.',
     thumb: 'assets/img/thumbs/studio-jl-09.webp', full: 'assets/img/studio-jl-09.webp',
   },
   {
     id: 'mel', nome: 'Mel e caramelo', servico: 'coloracao',
     categoria: 'castanhos', categoriaLabel: 'Castanhos e tons quentes',
+    comprimento: 'medio', ocasiao: '',
+    descricao: 'Ondas médias com reflexos quentes em tons de mel e caramelo.',
     thumb: 'assets/img/thumbs/studio-jl-10.webp', full: 'assets/img/studio-jl-10.webp',
   },
   {
     id: 'loiro-liso', nome: 'Loiro longo e liso', servico: 'mechas-loiros',
     categoria: 'loiros', categoriaLabel: 'Iluminados e loiros',
+    comprimento: 'longo', ocasiao: '',
+    descricao: 'Loiro dourado, liso e com pontas alinhadas.',
     thumb: 'assets/img/thumbs/studio-jl-01.webp', full: 'assets/img/studio-jl-01.webp',
   },
   {
     id: 'preto-camadas', nome: 'Preto intenso com brilho', servico: 'corte',
     categoria: 'cortes', categoriaLabel: 'Cortes e tratamentos',
+    comprimento: 'longo', ocasiao: '',
+    descricao: 'Corte longo em camadas discretas, liso e com brilho.',
     thumb: 'assets/img/thumbs/studio-jl-02.webp', full: 'assets/img/studio-jl-02.webp',
   },
   {
     id: 'ondas-brilho', nome: 'Ondas com brilho espelhado', servico: 'tratamento',
     categoria: 'cortes', categoriaLabel: 'Cortes e tratamentos',
+    comprimento: 'longo', ocasiao: '',
+    descricao: 'Corte longo em camadas com ondas largas e brilho após tratamento.',
     thumb: 'assets/img/thumbs/studio-jl-05.webp', full: 'assets/img/studio-jl-05.webp',
   },
   {
     id: 'tranca', nome: 'Semipreso com trança', servico: 'penteado',
     categoria: 'penteado', categoriaLabel: 'Penteado e maquiagem',
+    comprimento: 'longo', ocasiao: 'eventos',
+    descricao: 'Trança embutida com ondas soltas, para noivas, formaturas e eventos.',
     thumb: 'assets/img/thumbs/studio-jl-08.webp', full: 'assets/img/studio-jl-08.webp',
   },
 ];
 
 window.studioContent = studioContent;
+
+/* ---------------------------------------------------------------------
+   Rastreamento leve de eventos (sem dependências externas).
+   Cada evento entra em window.dataLayer, dispara o CustomEvent
+   "studio:track" no document e, se houver Google Analytics (gtag),
+   é enviado como evento. Nada sai do navegador por conta própria.
+   --------------------------------------------------------------------- */
+window.StudioTrack = function studioTrack(name, detail) {
+  const payload = Object.assign({ event: name, ts: Date.now() }, detail || {});
+  try { (window.dataLayer = window.dataLayer || []).push(payload); } catch { /* ignora */ }
+  try { document.dispatchEvent(new CustomEvent('studio:track', { detail: payload })); } catch { /* ignora */ }
+  try { if (typeof window.gtag === 'function') window.gtag('event', name, detail || {}); } catch { /* ignora */ }
+};
 
 /* ---------------------------------------------------------------------
    Renderização das seções complementares
@@ -206,9 +237,13 @@ window.studioContent = studioContent;
     return svg;
   }
 
-  function arrowLink(label, url) {
+  function arrowLink(label, url, external = false) {
     const anchor = element('a', 'text-link', label);
     anchor.href = url;
+    if (external) {
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+    }
     anchor.append(arrowIcon());
     return anchor;
   }
@@ -274,7 +309,7 @@ window.studioContent = studioContent;
       frame.append(after, before, labelBefore, labelAfter, handle, range);
 
       const info = element('div', 'compare-info');
-      info.append(element('p', 'look-cat', 'Antes e depois'));
+      info.append(element('p', 'look-cat', item.simulado ? 'Prévia ilustrativa' : 'Antes e depois'));
       info.append(element('h3', '', item.nome));
       const text = element('p', 'compare-text');
       text.textContent = item.cabelo ? `${item.descricaoDepois} Tipo de cabelo: ${item.cabelo}.` : (item.descricaoDepois || '');
@@ -283,10 +318,12 @@ window.studioContent = studioContent;
       const params = new URLSearchParams({ servico: item.servico });
       if (item.ref) params.set('ref', item.ref);
       else params.set('comparacao', item.nome);
-      const useLink = arrowLink('Quero esse resultado', `agendamento.html?${params.toString()}`);
+      const useLink = arrowLink('Selecionar referência', `agendamento.html?${params.toString()}`);
       useLink.classList.add('use-result');
       useLink.dataset.servico = item.servico || '';
       if (item.ref) useLink.dataset.ref = item.ref;
+      const extra = element('span', 'sr-only', `: ${item.nome}`);
+      useLink.insertBefore(extra, useLink.querySelector('svg'));
       info.append(useLink);
 
       card.append(frame, info);
@@ -315,8 +352,8 @@ window.studioContent = studioContent;
       }
       card.append(media, element('h3', '', item.nome), element('p', 'team-role', item.especialidade));
       const links = element('div', 'team-links');
-      if (item.portfolio) links.append(arrowLink(`Ver trabalhos de ${item.nome}`, item.portfolio));
-      links.append(arrowLink(`Agendar com ${item.nome}`, `agendamento.html?profissional=${encodeURIComponent(item.id)}`));
+      if (item.portfolio) links.append(arrowLink(`Ver trabalhos de ${item.nome}`, item.portfolio, true));
+      links.append(arrowLink(`Solicitar horário com ${item.nome}`, `agendamento.html?profissional=${encodeURIComponent(item.id)}`));
       card.append(links);
       grid.append(card);
     }
@@ -328,6 +365,7 @@ window.studioContent = studioContent;
     if (!section) return;
     const entries = Array.isArray(studioContent.avaliacoes) ? studioContent.avaliacoes : [];
     const grid = section.querySelector('.reviews-grid');
+    if (!grid) return;
     grid.replaceChildren();
     section.hidden = entries.length === 0;
     if (!entries.length) return;
@@ -336,15 +374,16 @@ window.studioContent = studioContent;
     const rating = section.querySelector('.reviews-rating');
     if (rating && Number.isFinite(google.nota) && google.url) {
       rating.replaceChildren();
-      const score = element('p', 'rating-score');
-      score.append(element('strong', '', google.nota.toLocaleString('pt-BR', { minimumFractionDigits: 1 })));
-      const stars = element('span', 'rating-stars', '★★★★★');
-      stars.setAttribute('aria-hidden', 'true');
-      score.append(stars);
-      const caption = element('p', 'rating-caption', `${google.total} avaliações públicas no Google`);
-      const link = externalLink('text-link', 'Ler todas no Google', google.url);
-      link.append(arrowIcon());
-      rating.append(score, caption, link);
+      /* Mesmo selo do topo da página: estrela, nota e total de avaliações. */
+      const badge = externalLink('hero-rating reviews-badge', '', google.url);
+      badge.setAttribute('aria-label', `Nota ${google.nota.toLocaleString('pt-BR', { minimumFractionDigits: 1 })} no Google, em ${google.total} avaliações. Abre em nova aba.`);
+      const star = element('span', 'hero-rating-star', '★');
+      star.setAttribute('aria-hidden', 'true');
+      const copy = element('span', 'hero-rating-copy');
+      copy.setAttribute('aria-hidden', 'true');
+      copy.append(element('strong', '', `${google.nota.toLocaleString('pt-BR', { minimumFractionDigits: 1 })} no Google`), element('small', '', `${google.total} avaliações`));
+      badge.append(star, copy, arrowIcon());
+      rating.append(badge);
       rating.hidden = false;
     } else if (rating) {
       rating.hidden = true;
@@ -372,7 +411,8 @@ window.studioContent = studioContent;
       }
       if (item.fonte) {
         const link = externalLink('review-link', 'Ver no Google', item.fonte);
-        link.setAttribute('aria-label', `Ver avaliação${item.nome ? ' de ' + item.nome : ''} no Google`);
+        link.setAttribute('aria-label', `Ver avaliação${item.nome ? ' de ' + item.nome : ''} no Google (abre em nova aba)`);
+        link.append(arrowIcon());
         footer.append(link);
       }
       card.append(footer);

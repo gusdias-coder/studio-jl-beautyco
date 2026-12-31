@@ -11,15 +11,16 @@ const DEFAULT_SERVICES = [
   { id: 'maquiagem', nome: 'Maquiagem', preco: null, tipoPreco: 'sobConsulta', duracaoMin: null },
 ];
 const CONFIG = {
-  empresa: 'Studio JL Beauty&Co.',
+  empresa: 'Studio JL Beauty & Co.',
   whatsapp: '5562998634371',
+  whatsappExibicao: '(62) 99863-4371',
   fusoHorario: 'America/Sao_Paulo',
   intervaloSlotMin: 30,
   antecedenciaMinHoras: 2,
   janelaMaxDias: 60,
   funcionamento: {
     0: null,
-    1: null, // Segunda: agendamentos pelo WhatsApp, sem atendimento no calendário.
+    1: null, // Segunda: somente solicitações pelo WhatsApp (14h às 18h), sem atendimento presencial.
     2: [{ inicio: '09:00', fim: '18:00' }],
     3: [{ inicio: '09:00', fim: '18:00' }],
     4: [{ inicio: '09:00', fim: '18:00' }],
@@ -36,6 +37,13 @@ const CONFIG = {
   'use strict';
 
   const $ = id => document.getElementById(id);
+  const track = (name, detail) => {
+    if (typeof window.StudioTrack === 'function') window.StudioTrack(name, detail);
+  };
+  const content = window.studioContent || { equipe: [], comparacoes: [] };
+  const equipe = Array.isArray(content.equipe) ? content.equipe : [];
+  const comparacoes = Array.isArray(content.comparacoes) ? content.comparacoes : [];
+
   const panels = [...document.querySelectorAll('[data-step]')];
   const indicators = [...document.querySelectorAll('[data-step-indicator]')];
   const serviceList = $('service-list');
@@ -47,6 +55,10 @@ const CONFIG = {
   const noteInput = $('client-note');
   const sendLink = $('send-whatsapp');
   const copyButton = $('copy-message');
+  const confirmBox = $('booking-confirm');
+  const copyAllButton = $('booking-copy-all');
+  const icsButton = $('booking-ics');
+  const openNote = $('booking-open-note');
   const referenceField = $('reference-field');
   const referenceList = $('reference-list');
   const referencePreview = $('reference-preview');
@@ -56,14 +68,19 @@ const CONFIG = {
   const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
   const storageKey = 'studio-jl-booking-v3';
   const state = { step: 0, selected: new Set(), date: null, time: null, flexibleDate: false, flexibleTime: false, reference: null };
-  /* Referências = trabalhos da galeria (window.STUDIO_LOOKS) + comparações autorizadas. */
+  /* Referências = trabalhos da galeria (window.STUDIO_LOOKS) + comparações reais autorizadas. */
   const references = new Map();
   if (Array.isArray(window.STUDIO_LOOKS)) {
     for (const look of window.STUDIO_LOOKS) {
-      references.set(look.id, { name: look.nome, service: look.servico, image: look.thumb });
+      references.set(look.id, {
+        name: look.nome,
+        service: look.servico,
+        image: look.thumb,
+        imageAlt: look.descricao || `Referência: ${look.nome}`,
+      });
     }
   }
-  for (const item of studioContent.comparacoes) {
+  for (const item of comparacoes) {
     references.set('comparacao-' + item.nome, {
       name: item.nome,
       service: item.servico,
@@ -72,10 +89,10 @@ const CONFIG = {
     });
   }
   const professional = $('professional');
-  for (const item of studioContent.equipe) professional.add(new Option(item.nome, item.id));
-  $('professional-field').hidden = !studioContent.equipe.length;
+  for (const item of equipe) professional.add(new Option(item.nome, item.id));
+  $('professional-field').hidden = !equipe.length;
   professional.addEventListener('change', () => { render(); });
-  const selectedProfessional = () => studioContent.equipe.find(item => item.id === professional.value);
+  const selectedProfessional = () => equipe.find(item => item.id === professional.value);
   const selectedReference = () => references.get(state.reference);
   const dateLabel = () => state.flexibleDate ? 'Primeiro dia disponível' : state.date ? prettyDate(state.date) : 'A escolher';
   const timeLabel = () => state.flexibleTime ? 'Horário flexível' : state.time || 'A escolher';
@@ -143,6 +160,50 @@ const CONFIG = {
     const suffix = services.some(service => service.preco == null) ? ' + itens sob consulta' : '';
     return `${prefix}${currency.format(total)}${suffix}`;
   };
+
+  /* Horário de atendimento: terça a sábado, 9h às 18h; segunda, 14h às 18h somente WhatsApp. */
+  const DAY_NAMES = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+  const OPEN_WINDOWS = {
+    1: { inicio: 14 * 60, fim: 18 * 60, whatsapp: true },
+    2: { inicio: 9 * 60, fim: 18 * 60, whatsapp: false },
+    3: { inicio: 9 * 60, fim: 18 * 60, whatsapp: false },
+    4: { inicio: 9 * 60, fim: 18 * 60, whatsapp: false },
+    5: { inicio: 9 * 60, fim: 18 * 60, whatsapp: false },
+    6: { inicio: 9 * 60, fim: 18 * 60, whatsapp: false },
+  };
+  function nextOpening(now) {
+    const todayWeekday = weekday(now.date);
+    for (let offset = 0; offset <= 8; offset++) {
+      const day = (todayWeekday + offset) % 7;
+      const window = OPEN_WINDOWS[day];
+      if (!window) continue;
+      if (offset === 0) {
+        if (now.minutes >= window.inicio && now.minutes < window.fim) {
+          return { open: true, whatsapp: window.whatsapp };
+        }
+        if (now.minutes < window.inicio) {
+          return { open: false, label: `hoje, a partir das ${Math.floor(window.inicio / 60)}h`, whatsapp: window.whatsapp };
+        }
+        continue;
+      }
+      const when = offset === 1 ? 'amanhã' : DAY_NAMES[day];
+      return { open: false, label: `${when}, a partir das ${Math.floor(window.inicio / 60)}h`, whatsapp: window.whatsapp };
+    }
+    return { open: false, label: 'terça-feira, a partir das 9h', whatsapp: false };
+  }
+  function updateOpenNote() {
+    if (!openNote) return;
+    const info = nextOpening(zonedNow());
+    if (info.open) {
+      openNote.textContent = info.whatsapp
+        ? 'Agora, segunda-feira das 14h às 18h: a equipe está disponível somente para solicitações pelo WhatsApp, sem atendimento presencial.'
+        : 'O Studio está em horário de atendimento agora (terça a sábado, das 9h às 18h). A resposta pelo WhatsApp pode levar alguns minutos.';
+      return;
+    }
+    const suffix = info.whatsapp ? ' (segunda-feira, somente pelo WhatsApp)' : '';
+    openNote.textContent = `Fora do horário de atendimento no momento. A equipe responde as mensagens recebidas ${info.label}${suffix}. Você pode enviar sua mensagem agora: ela será respondida no próximo horário de atendimento.`;
+  }
+
   const isSelectableDay = key => {
     if (!key) return false;
     const today = zonedNow().date;
@@ -212,7 +273,7 @@ const CONFIG = {
       state.flexibleDate = saved.flexibleDate === true;
       state.flexibleTime = state.flexibleDate || saved.flexibleTime === true;
       state.reference = state.selected.has(references.get(saved.reference)?.service) ? saved.reference : null;
-      professional.value = studioContent.equipe.some(item => item.id === saved.professional) ? saved.professional : '';
+      professional.value = equipe.some(item => item.id === saved.professional) ? saved.professional : '';
       if (state.date) [monthState.year, monthState.month] = dateParts(state.date);
       nameInput.value = typeof saved.name === 'string' ? saved.name.slice(0, 80) : '';
       phoneInput.value = typeof saved.phone === 'string' ? formatPhone(saved.phone) : '';
@@ -385,7 +446,7 @@ const CONFIG = {
     $('summary-price-row').hidden = !totalPrice();
     $('summary-price').textContent = totalPrice();
     $('mobile-summary-text').textContent = services.length
-      ? `${services.length} ${services.length === 1 ? 'serviço' : 'serviços'}${hasDuration() ? ` · ${durationText(totalDuration())}` : ''}`
+      ? `${services.length} ${services.length === 1 ? 'serviço selecionado' : 'serviços selecionados'}${hasDuration() ? ` (${durationText(totalDuration())})` : ''}`
       : 'Escolha os serviços';
     $('mobile-summary-value').textContent = totalPrice();
   }
@@ -396,15 +457,20 @@ const CONFIG = {
     const heading = document.createElement('strong');
     heading.textContent = 'Sua escolha';
     review.append(heading);
-    const rows = [
-      selectedServices().map(service => service.nome).join(' · '),
-      selectedReference()?.name ? 'Referência: ' + selectedReference().name : '',
-      selectedProfessional()?.nome,
-      dateLabel(),
-      state.time ? `${state.time}${hasDuration() ? ` · duração estimada de ${durationText(totalDuration())}` : ' · horário de preferência'}` : timeLabel(),
-      totalPrice() ? `Valor: ${totalPrice()}` : 'Valor e duração a confirmar',
-    ];
-    for (const text of rows.filter(Boolean)) {
+    const services = selectedServices();
+    const reference = selectedReference();
+    const prof = selectedProfessional();
+    const rows = [];
+    if (services.length) rows.push(`Serviços: ${services.map(service => service.nome).join(', ')}`);
+    if (reference) rows.push(`Referência: ${reference.name}`);
+    if (prof) rows.push(`Profissional: ${prof.nome}`);
+    rows.push(`Data: ${dateLabel()}`);
+    rows.push(state.flexibleTime
+      ? 'Horário: flexível (a equipe sugere o melhor horário disponível)'
+      : state.time ? `Horário: ${state.time} (preferência; a equipe confirma a disponibilidade)` : 'Horário: a escolher');
+    rows.push(hasDuration() ? `Duração estimada: ${durationText(totalDuration())}` : 'Duração: a confirmar com a equipe');
+    rows.push(totalPrice() ? `Valor: ${totalPrice()}` : 'Valor: a confirmar pelo WhatsApp');
+    for (const text of rows) {
       const paragraph = document.createElement('p');
       paragraph.textContent = text;
       review.append(paragraph);
@@ -422,21 +488,32 @@ const CONFIG = {
     return `(${valueDigits.slice(0, 2)}) ${valueDigits.slice(2, 7)}-${valueDigits.slice(7)}`;
   }
 
+  function timePreferenceText() {
+    if (state.flexibleTime) return 'flexível (a equipe sugere o melhor horário disponível)';
+    if (state.time) return `${state.time} (horário de preferência; a equipe confirma a disponibilidade)`;
+    return 'a combinar';
+  }
+
   function messageText() {
+    const prof = selectedProfessional();
+    const reference = selectedReference();
     const lines = [
       'Oi, Studio JL! Gostaria de solicitar um horário.',
       '',
       `Nome: ${nameInput.value.trim()}`,
       `Telefone: ${phoneInput.value.trim()}`,
       `Data de preferência: ${dateLabel()}`,
-      `Horário de preferência: ${timeLabel()}${hasDuration() ? ` (duração estimada: ${durationText(totalDuration())})` : ''}`,
+      `Horário de preferência: ${timePreferenceText()}`,
+    ];
+    if (hasDuration()) lines.push(`Duração estimada dos serviços: ${durationText(totalDuration())}`);
+    lines.push(
       '',
       'Serviços desejados:',
       ...selectedServices().map(service => `• ${service.nome}: ${servicePrice(service)}`),
-    ];
-    if (selectedProfessional()) lines.push('Preferência de profissional: ' + selectedProfessional().nome);
-    if (selectedReference()) lines.push(`Referência do site: ${selectedReference().name} (vou anexar a foto junto no WhatsApp)`);
-    if (totalPrice()) lines.push('', `Total indicado: ${totalPrice()}`);
+    );
+    if (prof) lines.push(`Preferência de profissional: ${prof.nome}`);
+    if (reference) lines.push(`Referência do site: ${reference.name} (vou anexar a foto junto no WhatsApp)`);
+    if (totalPrice()) lines.push('', `Valor indicado: ${totalPrice()}`);
     if (noteInput.value.trim()) lines.push('', `Observação: ${noteInput.value.trim()}`);
     lines.push('', 'Vocês conseguem confirmar a disponibilidade e me orientar sobre o valor e a duração? Agradeço!');
     return lines.join('\n');
@@ -459,6 +536,9 @@ const CONFIG = {
       sendLink.tabIndex = -1;
     }
     copyButton.disabled = !valid;
+    if (copyAllButton) copyAllButton.disabled = !valid;
+    if (!valid && confirmBox) confirmBox.hidden = true;
+    if (icsButton) icsButton.hidden = !(valid && Boolean(state.date) && !state.flexibleDate);
   }
 
   function render() {
@@ -468,6 +548,7 @@ const CONFIG = {
     renderSummary();
     renderReview();
     updateSendLink();
+    updateOpenNote();
     state.step = Math.min(state.step, maxUnlockedStep());
     panels.forEach((panel, index) => { panel.hidden = index !== state.step; });
     indicators.forEach((indicator, index) => {
@@ -496,19 +577,23 @@ const CONFIG = {
     state.time = null;
     state.flexibleDate = true;
     state.flexibleTime = true;
+    track('agendamento_data', { data: 'flexivel' });
     changeStep(3);
   });
   $('flexible-time').addEventListener('click', () => {
     state.time = null;
     state.flexibleTime = true;
+    track('agendamento_horario', { horario: 'flexivel' });
     changeStep(3);
   });
   function changeStep(next) {
     if (next === 2 && state.flexibleDate) next = 1;
     if (next < 0 || next >= panels.length) return;
+    const changed = next !== state.step;
     state.step = next;
     setFeedback('');
     render();
+    if (changed) track('agendamento_etapa', { etapa: next + 1 });
     panels[next].querySelector('h2').focus({ preventScroll: true });
     panels[next].scrollIntoView({
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
@@ -527,6 +612,7 @@ const CONFIG = {
     const hadTime = Boolean(state.time);
     if (state.time && !availableSlots(state.date).includes(state.time)) state.time = null;
     setFeedback(hadTime && !state.time ? 'Os serviços mudaram. Escolha outro horário.' : '');
+    track('agendamento_servico', { servicos: [...state.selected] });
     render();
   });
   calendarDays.addEventListener('click', event => {
@@ -537,6 +623,7 @@ const CONFIG = {
     state.date = button.dataset.date;
     state.time = null;
     setFeedback('');
+    track('agendamento_data', { data: state.date });
     render();
     calendarDays.querySelector(`button[data-date="${state.date}"]`).focus({ preventScroll: true });
   });
@@ -570,6 +657,7 @@ const CONFIG = {
     state.flexibleTime = false;
     state.time = button.dataset.time;
     setFeedback('');
+    track('agendamento_horario', { horario: state.time });
     render();
     slotsContainer.querySelector(`button[data-time="${state.time}"]`).focus({ preventScroll: true });
   });
@@ -597,21 +685,134 @@ const CONFIG = {
   }
   nameInput.addEventListener('input', () => { updateSendLink(); saveDraft(); });
   noteInput.addEventListener('input', () => { updateSendLink(); saveDraft(); });
-  copyButton.addEventListener('click', async () => {
-    if (!validBooking()) return;
+
+  async function copyToClipboard(text) {
     try {
-      await navigator.clipboard.writeText(messageText());
-    } catch {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch { /* tenta o método antigo abaixo */ }
+    try {
       const temporary = document.createElement('textarea');
-      temporary.value = messageText();
+      temporary.value = text;
+      temporary.setAttribute('readonly', '');
+      temporary.style.position = 'fixed';
+      temporary.style.opacity = '0';
       document.body.append(temporary);
       temporary.select();
       const copied = document.execCommand('copy');
       temporary.remove();
-      if (!copied) return setFeedback('Não foi possível copiar. Use o botão de WhatsApp.');
+      return copied;
+    } catch { return false; }
+  }
+
+  copyButton.addEventListener('click', async () => {
+    if (!validBooking()) return;
+    const ok = await copyToClipboard(messageText());
+    if (!ok) {
+      return setFeedback(`Não foi possível copiar. Anote o número ${CONFIG.whatsappExibicao} ou use o botão de WhatsApp.`);
     }
     setFeedback('Mensagem copiada. Abra o WhatsApp e cole na conversa com o Studio.');
+    track('agendamento_copiar', { tipo: 'mensagem' });
   });
+  copyAllButton?.addEventListener('click', async () => {
+    if (!validBooking()) return;
+    const ok = await copyToClipboard(`${CONFIG.whatsappExibicao}\n\n${messageText()}`);
+    if (!ok) {
+      return setFeedback(`Não foi possível copiar. Anote o número ${CONFIG.whatsappExibicao} e use “Copiar mensagem”.`);
+    }
+    setFeedback('Número e mensagem copiados. Abra o WhatsApp, procure a conversa com o Studio e cole.');
+    track('agendamento_copiar', { tipo: 'numero_e_mensagem' });
+  });
+  sendLink.addEventListener('click', event => {
+    if (!validBooking()) {
+      event.preventDefault();
+      return;
+    }
+    if (confirmBox) confirmBox.hidden = false;
+    setFeedback('');
+    track('agendamento_whatsapp', {
+      servicos: [...state.selected],
+      data: state.flexibleDate ? 'flexivel' : state.date,
+      horario: state.flexibleTime ? 'flexivel' : state.time,
+    });
+  });
+
+  /* Arquivo .ics: lembrete da preferência de data/horário, marcado como "a confirmar". */
+  const pad2 = number => String(number).padStart(2, '0');
+  const icsEscape = value => String(value)
+    .replace(/\\/g, '\\\\')
+    .replace(/\r?\n/g, '\\n')
+    .replace(/,/g, '\\,')
+    .replace(/;/g, '\\;');
+  function buildIcs() {
+    if (!state.date) return '';
+    const [year, month, day] = dateParts(state.date);
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Studio JL Beauty & Co.//Solicitacao de horario//PT-BR',
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH',
+      'BEGIN:VEVENT',
+      `UID:solicitacao-${state.date}-${Date.now()}@studio-jl-beautyco`,
+      `DTSTAMP:${stamp}`,
+    ];
+    const title = 'Solicitação de horário — Studio JL Beauty & Co. (a confirmar)';
+    const hasTime = Boolean(state.time) && !state.flexibleTime;
+    if (hasTime) {
+      const [hour, minute] = state.time.split(':').map(Number);
+      const endTotal = hour * 60 + minute + 30;
+      const start = `${year}${pad2(month)}${pad2(day)}T${pad2(hour)}${pad2(minute)}00`;
+      const end = `${year}${pad2(month)}${pad2(day)}T${pad2(Math.floor(endTotal / 60))}${pad2(endTotal % 60)}00`;
+      lines.push(`DTSTART;TZID=${CONFIG.fusoHorario}:${start}`, `DTEND;TZID=${CONFIG.fusoHorario}:${end}`);
+    } else {
+      const next = new Date(Date.UTC(year, month - 1, day + 1));
+      lines.push(
+        `DTSTART;VALUE=DATE:${year}${pad2(month)}${pad2(day)}`,
+        `DTEND;VALUE=DATE:${next.getUTCFullYear()}${pad2(next.getUTCMonth() + 1)}${pad2(next.getUTCDate())}`,
+      );
+    }
+    const description = [
+      'Lembrete da sua preferência de dia e horário.',
+      'O horário só fica reservado quando a equipe do Studio confirmar pelo WhatsApp.',
+      '',
+      messageText(),
+    ].join('\n');
+    lines.push(
+      `SUMMARY:${icsEscape(title)}`,
+      `DESCRIPTION:${icsEscape(description)}`,
+      `LOCATION:${icsEscape('Av. Mangalô, 1182, Setor Morada do Sol, Goiânia, GO')}`,
+    );
+    if (hasTime) {
+      lines.push(
+        'BEGIN:VALARM',
+        'ACTION:DISPLAY',
+        'TRIGGER:-PT2H',
+        `DESCRIPTION:${icsEscape('Lembrete: sua solicitação de horário no Studio JL é uma preferência. Confirme pelo WhatsApp.')}`,
+        'END:VALARM',
+      );
+    }
+    lines.push('END:VEVENT', 'END:VCALENDAR');
+    return lines.join('\r\n') + '\r\n';
+  }
+  icsButton?.addEventListener('click', () => {
+    if (!validBooking() || !state.date || state.flexibleDate) return;
+    const blob = new Blob([buildIcs()], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `studio-jl-solicitacao-${state.date}.ics`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    setFeedback('Lembrete .ics baixado. Abra o arquivo para adicionar à sua agenda; o horário continua sujeito à confirmação da equipe.');
+    track('agendamento_ics', { data: state.date, horario: state.flexibleTime ? 'flexivel' : state.time });
+  });
+
   document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
   $('booking-year').textContent = new Date().getFullYear();
   if (CONFIG.servicos.length) {
@@ -623,7 +824,7 @@ const CONFIG = {
   restoreDraft();
   const entry = new URL(location.href);
   const professionalId = entry.searchParams.get('profissional');
-  if (studioContent.equipe.some(item => item.id === professionalId)) {
+  if (equipe.some(item => item.id === professionalId)) {
     professional.value = professionalId;
     state.step = 0;
     entry.searchParams.delete('profissional');
@@ -650,6 +851,9 @@ const CONFIG = {
     entry.searchParams.delete('comparacao');
     entry.searchParams.delete('ref');
     history.replaceState(null, '', entry);
+  }
+  if (state.selected.size) {
+    track('agendamento_entrada', { servicos: [...state.selected], referencia: state.reference || '' });
   }
   renderServices();
   render();

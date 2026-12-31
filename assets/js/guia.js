@@ -10,6 +10,9 @@
   if (!app) return;
 
   const WHATSAPP = '5562998634371';
+  const track = (name, detail) => {
+    if (typeof window.StudioTrack === 'function') window.StudioTrack(name, detail);
+  };
 
   const PERGUNTAS = [
     {
@@ -84,7 +87,7 @@
       servico: 'penteado',
       titulo: 'Penteado e maquiagem para a sua ocasião',
       texto: 'Para noivas, formaturas, eventos e ensaios, o ideal é escolher o visual junto com a equipe a partir das suas referências e da ocasião. Penteado e maquiagem podem ser combinados no mesmo atendimento, se a agenda permitir.',
-      passos: ['Envio de referências pelo WhatsApp', 'Escolha do penteado e da maquiagem', 'Agendamento com horário reservado para a ocasião'],
+      passos: ['Envio de referências pelo WhatsApp', 'Escolha do penteado e da maquiagem', 'Solicitação de horário para a ocasião, confirmada pela equipe'],
     },
   };
 
@@ -189,6 +192,7 @@
       button.append(el('strong', '', opcao.rotulo), el('small', '', opcao.desc));
       button.addEventListener('click', () => {
         respostas[pergunta.id] = opcao.valor;
+        track('guia_resposta', { pergunta: pergunta.id, resposta: opcao.valor });
         if (passo < PERGUNTAS.length - 1) {
           passo += 1;
           renderQuestion(true);
@@ -201,8 +205,9 @@
     wrap.append(options);
 
     if (passo > 0) {
-      const back = el('button', 'quiz-back', '← Voltar para a pergunta anterior');
+      const back = el('button', 'quiz-back');
       back.type = 'button';
+      back.append(icon('M20 12H4m7-7-7 7 7 7', 15), document.createTextNode('Voltar para a pergunta anterior'));
       back.addEventListener('click', () => {
         passo -= 1;
         renderQuestion(true);
@@ -240,13 +245,14 @@
       `Histórico do cabelo: ${optionLabel('historico', respostas.historico)}`,
       `Tempo disponível: ${optionLabel('tempo', respostas.tempo)}`,
     ];
-    const answers = el('p', 'quiz-note', `Suas respostas: ${resumo.map(item => item.split(': ')[1]).join(' · ')}.`);
+    const answers = el('p', 'quiz-note', `Suas respostas: ${resumo.map(item => item.split(': ')[1]).join('; ')}.`);
     wrap.append(answers);
 
     const cta = el('div', 'cta-row');
-    const book = el('a', 'btn', 'Agendar avaliação');
+    const book = el('a', 'btn', 'Solicitar horário com esta sugestão');
     book.href = `agendamento.html?servico=${encodeURIComponent(resultado.servico)}`;
     book.append(icon('M5 19 19 5M6 5h13v13'));
+    book.addEventListener('click', () => track('guia_solicitar_horario', { servico: resultado.servico }));
     const message = [
       'Oi, Studio JL! Respondi ao guia rápido do site:',
       `• ${resumo[0]}`,
@@ -259,8 +265,10 @@
     send.href = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(message)}`;
     send.target = '_blank';
     send.rel = 'noopener noreferrer';
+    send.addEventListener('click', () => track('guia_enviar_whatsapp', { servico: resultado.servico }));
     cta.append(book, send);
     wrap.append(cta);
+    wrap.append(el('p', 'builder-note quiz-cta-note', 'A solicitação de horário é uma preferência: a equipe confirma a disponibilidade pelo WhatsApp.'));
 
     const foot = el('div', 'quiz-result-foot');
     const restart = el('button', 'quiz-restart', 'Refazer o guia');
@@ -270,6 +278,7 @@
       respostas.historico = null;
       respostas.tempo = null;
       passo = 0;
+      track('guia_reiniciar');
       renderQuestion(true);
     });
     foot.append(restart);
@@ -278,6 +287,7 @@
     app.replaceChildren(wrap);
     focusHeading(title);
     if (reduceMotion.matches) wrap.scrollIntoView({ block: 'nearest' });
+    track('guia_resultado', { servico: resultado.servico });
   }
 
   renderQuestion();
